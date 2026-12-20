@@ -1,0 +1,109 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+root=$(cd "$(dirname "$0")/.." && pwd)
+workspace=$HOME/Assistant
+agents=$HOME/Library/LaunchAgents
+state=$HOME/Library/Application\ Support/Ithaca
+domain=gui/$(id -u)
+export PATH="$HOME/.local/bin:$PATH"
+
+fail() { echo "$*" >&2; exit 1; }
+[[ $(uname -s) == Darwin && $EUID -ne 0 ]] || fail "Run as a regular macOS user."
+
+setup() {
+  [[ ! -L "$workspace" ]] || fail "Use a private directory for ~/Assistant."
+  mkdir -p "$workspace"/{inbox,output,documents,tools,automations,logs}
+  chmod 700 "$workspace"
+  if [[ ! -e "$workspace/CLAUDE.md" && ! -L "$workspace/CLAUDE.md" ]]; then
+    cp "$root/templates/CLAUDE.md" "$workspace/CLAUDE.md"
+  fi
+  echo "Workspace ready. Review ~/Assistant/CLAUDE.md before granting trust."
+}
+
+show_status() {
+  for job in chrome remote; do
+    label=local.ithaca.$job
+    echo "$label"
+    if details=$(launchctl print "$domain/$label" 2>/dev/null); then
+      printf '%s\n' "$details" | awk '/^[[:space:]]*(state|pid|last exit code) =/ {print}'
+    else
+      echo "  unloaded"
+    fi
+  done
+}
+
+activate() {
+  local label=local.ithaca.$1
+  local target=$agents/$label.plist source=$state/$label.plist
+  [[ ! -e "$target" && ! -L "$target" ]] || fail "Existing job $label. Run status first."
+  install -m 600 "$source" "$target" || return 1
+  if ! launchctl bootstrap "$domain" "$target"; then
+    rm -f "$target"
+    echo "Could not load $label." >&2
+    return 1
+  fi
+}
+
+enable() {
+  local capacity=$1
+  [[ $capacity =~ ^[1-9][0-9]*$ ]] || fail "Capacity must be a positive integer."
+  [[ -f "$workspace/CLAUDE.md" && ! -L "$workspace/CLAUDE.md" && ! -L "$workspace" ]] || fail "Run setup first."
+  launchctl print "$domain" >/dev/null || fail "Sign in to your graphical desktop first."
+  for job in chrome remote; do
+    target=$agents/local.ithaca.$job.plist
+    [[ ! -e "$target" && ! -L "$target" ]] || fail "Existing agent at $target. Run status first."
+    if launchctl print "$domain/local.ithaca.$job" >/dev/null 2>&1; then
+      fail "There is already a loaded $job job."
+    fi
+  done
+  local cli
+  cli=$(type -P claude) || fail "Install Claude Code in this account first."
+  [[ $cli == /* ]] || fail "Use an absolute PATH entry for Claude Code."
+  cd "$workspace"
+  "$cli" auth status >/dev/null || fail "Sign in to Claude Code first."
+  local help
+  help=$("$cli" remote-control --help)
+  for flag in --spawn --capacity chrome --name; do
+    [[ $help == *"$flag"* ]] || fail "Check Claude Code support for $flag."
+  done
+  mkdir -p "$agents" "$state"
+  local remote=$state/local.ithaca.remote.plist
+  cp "$root/templates/remote.plist" "$remote"
+  cp "$root/templates/chrome.plist" "$state/local.ithaca.chrome.plist"
+  plutil -replace WorkingDirectory -string "$workspace" "$remote"
+  plutil -replace EnvironmentVariables.PATH -string "$HOME/.local/bin:$(dirname "$cli"):/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" "$remote"
+  plutil -replace ProgramArguments.0 -string "$cli" "$remote"
+  plutil -replace ProgramArguments.5 -string "$capacity" "$remote"
+  plutil -replace ProgramArguments.8 -string "Ithaca $(id -un)" "$remote"
+  plutil -lint "$remote" "$state/local.ithaca.chrome.plist"
+  activate chrome
+  if ! activate remote; then
+    disable
+    fail "Check the foreground server before retrying."
+  fi
+  show_status
+}
+
+disable() {
+  launchctl print "$domain" >/dev/null || fail "Sign in to your graphical desktop first."
+  for job in remote chrome; do
+    label=local.ithaca.$job
+    target=$agents/$label.plist
+    [[ -e "$target" ]] || continue
+    cmp -s "$state/$label.plist" "$target" || fail "Unrecognized or edited agent. Inspect $target."
+    if launchctl print "$domain/$label" >/dev/null 2>&1; then
+      launchctl bootout "$domain/$label"
+    fi
+    rm -f "$target"
+  done
+  echo "Login jobs disabled. Workspace, accounts and open browser windows are preserved."
+}
+
+case ${1:-help} in
+  setup) setup ;;
+  enable) enable "${2-1}" ;;
+  disable) disable ;;
+  status) show_status ;;
+  *) echo "Usage: bin/ithaca setup | enable [capacity] | status | disable"; exit 2 ;;
+esac

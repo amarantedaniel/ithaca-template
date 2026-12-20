@@ -1,0 +1,70 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+use IO::Socket::INET;
+use IO::Select;
+$| = 1;
+$SIG{PIPE} = 'IGNORE';
+$SIG{ALRM} = sub { exit 0 };
+alarm 900;
+my $listener = IO::Socket::INET->new(LocalAddr=>'127.0.0.1', LocalPort=>0,
+    Listen=>8, Proto=>'tcp') or die $!;
+my $port = $listener->sockport;
+my $code = substr(`/usr/bin/uuidgen`,0,8);
+print "Open http://127.0.0.1:$port/check using Claude in Chrome.\nExpected code: $code\n";
+
+sub client_identity {
+    my ($peer) = @_;
+    my ($pid, $combined);
+    open my $sockets, '-|', '/usr/sbin/netstat','-anv','-p','tcp' or die $!;
+    while (<$sockets>) {
+        $combined = /process:pid/ if /^Proto/;
+        my @fields = split;
+        next unless /^tcp4/ && $fields[3] eq "127.0.0.1.$peer" &&
+            $fields[4] eq "127.0.0.1.$port" && $fields[5] eq 'ESTABLISHED';
+        # Newer macOS versions combine the command name and PID after byte counters.
+        if ($combined) {
+            ($pid) = /:(\d+)\s/;
+        } else {
+            $pid = $fields[8];
+        }
+    }
+    close $sockets;
+    return 'unknown' unless defined $pid && $pid =~ /^[1-9]\d*$/;
+    open my $process, '-|', '/bin/ps','-p',$pid,'-o','user=,comm=' or die $!;
+    my $line = <$process> // '';
+    close $process;
+    return 'unknown' unless $line =~ /^\s*(\S+)\s+(.*)/;
+    my ($user,$executable) = ($1,$2);
+    return "different account" unless $user eq getpwuid($<);
+    my $app = $executable =~ m{^/Applications/Google Chrome\.app/} ? 'Chrome' : 'other';
+    return "current account, $app";
+}
+
+my $select = IO::Select->new($listener);
+my %requests;
+while (my @ready = $select->can_read) {
+    for my $socket (@ready) {
+        if ($socket == $listener) {
+            my $client = $listener->accept or next;
+            $select->add($client);
+            next;
+        }
+        my $len = sysread($socket, my $chunk, 4096);
+        my $id = fileno($socket);
+        $requests{$id} .= $chunk if $len;
+        next if $len && length($requests{$id}) < 8192 && $requests{$id} !~ /\r\n\r\n/;
+        $select->remove($socket);
+        my $request = delete($requests{$id}) // '';
+        my ($path) = $request =~ m{^GET /(check) HTTP/};
+        if ($path && $request =~ /^Host: 127\.0\.0\.1:$port\r?$/mi) {
+            my $identity = client_identity($socket->peerport);
+            my $body = "<title>Local browser check</title><h1>$code</h1>";
+            print $socket "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: ".length($body)."\r\n\r\n$body";
+            print scalar(localtime)." path=$path client=$identity\n";
+        } else {
+            print $socket "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+        }
+        close $socket;
+    }
+}

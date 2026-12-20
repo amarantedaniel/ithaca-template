@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+[[ $(uname -s) == Darwin ]] || exit 1
+uptime
+df -h "$HOME" | awk 'NR==2 {print "Available disk space:", $4}'
+pmset -g stats
+pmset -g batt | head -1
+top -l 2 -s 1 -n 0 | awk '/CPU usage:/{latest=$0} END{print latest}'
+sysctl vm.swapusage kern.memorystatus_vm_pressure_level

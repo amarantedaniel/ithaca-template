@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.ithaca.remote</string>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+  <key>WorkingDirectory</key><string>WORKSPACE</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>SEARCH_PATH</string>
+  </dict>
+  <key>ProgramArguments</key>
+  <array>
+    <string>CLAUDE_EXECUTABLE</string>
+    <string>remote-control</string>
+    <string>--spawn</string><string>same-dir</string>
+    <string>--capacity</string><string>1</string>
+    <string>--chrome</string>
+    <string>--name</string><string>DISPLAY_NAME</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key>
+  <dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>120</integer>
+  <key>StandardOutPath</key><string>/dev/null</string>
+  <key>StandardErrorPath</key><string>/dev/null</string>
+</dict>
+</plist>
