@@ -40,3 +40,7 @@ If the phone loses contact, check `bin/ithaca status`, internet access and the l
 ## Remove
 
 Run `bin/ithaca disable` as each owner while logged in. This leaves Chrome open and retains workspace files and the reference copies in Application Support. If the definitions differ, inspect them before removal. For complete retirement, review saved data and sign out of each service. Revoke connected devices separately.
+
+## Local automation
+
+Follow the [scheduler guide](../automation/README.md) to prepare, approve and verify a local task. Calendar jobs have their own lifecycle. Disabling Remote Control leaves them registered. Disable each job separately before retiring an account.

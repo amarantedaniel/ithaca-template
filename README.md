@@ -81,3 +81,9 @@ Repeat setup in a second account only after the first works. Close the remote vi
 **[Operations guide](docs/operations.md)** · [Privacy and security](docs/security.md) · [Test instructions](tests/README.md)
 
 This is an independent community template. It contains no vendor binaries, personal workspaces or authentication data.
+
+## Local scheduled tasks
+
+Use the [scheduler](automation/README.md) to start daily or weekly Claude jobs from a user LaunchAgent. Each task has a reviewed prompt, a local time, a tool mode and a private result directory. Scheduled work runs separately from Remote Control. Nothing is scheduled by default.
+
+Start with `automation/check.sh` for offline checks. Run `automation/calendar-check.sh` from the Mac’s graphical account to test real calendar dispatch without sending data to Claude.
